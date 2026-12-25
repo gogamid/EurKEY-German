@@ -1,0 +1,38 @@
+**/public/
+__pycache__/
+*.pyc
+build/
+*.dmg
+
+# Generated site assets
+eurkey-next.eu/data/
+eurkey-next.eu/pdf/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# Worktrees
+.worktrees/
+
+# IDEs
+.idea/
+.vscode/
+*.iws
+*.iml
+*.ipr

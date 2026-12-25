@@ -1,0 +1,123 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: build macOS package
+        run: bash macOS/scripts/build-german.sh
+
+      - name: upload macOS package
+        uses: actions/upload-artifact@v4
+        with:
+          name: EurKEY-German-macOS
+          path: macOS/build/EurKEY-German-macOS.zip
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install libxkbcommon
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon0 xkb-data
+
+      - name: build Linux package
+        run: bash Linux/scripts/build.sh
+
+      - name: test Linux package
+        run: |
+          python3 Linux/scripts/test_xkb.py Linux/build/EurKEY-German-linux/
+          bash Linux/scripts/test_install.sh Linux/build/EurKEY-German-linux/
+
+      - name: upload Linux package
+        uses: actions/upload-artifact@v4
+        with:
+          name: EurKEY-German-linux
+          path: Linux/build/EurKEY-German-linux.tar.gz
+          if-no-files-found: error
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+
+      - name: install zig
+        run: |
+          set -euo pipefail
+          # The version comes from .mise.toml; a new version needs its checksum here.
+          version="$(sed -n 's/^zig = "\(.*\)"$/\1/p' .mise.toml)"
+          test "$version" = 0.16.0
+          curl -fsSL --retry 3 -o /tmp/zig.tar.xz "https://ziglang.org/download/$version/zig-x86_64-linux-$version.tar.xz"
+          echo "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00  /tmp/zig.tar.xz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/zig"
+          tar -xJf /tmp/zig.tar.xz -C "$RUNNER_TEMP/zig" --strip-components=1
+          echo "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      - name: build Windows package
+        run: bash Windows/scripts/build.sh
+
+      - name: upload Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: EurKEY-German-windows
+          path: Windows/build/EurKEY-German-windows.zip
+          if-no-files-found: error
+
+  # Only tag pushes create a release; branch pushes, pull requests and manual runs stop after the builds.
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: write checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum EurKEY-German-macOS.zip EurKEY-German-linux.tar.gz EurKEY-German-windows.zip > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          assets=(dist/EurKEY-German-macOS.zip dist/EurKEY-German-linux.tar.gz dist/EurKEY-German-windows.zip dist/SHA256SUMS)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # A re-run for an existing tag refreshes the assets instead of creating a second release.
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --verify-tag \
+              --title "EurKEY German $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
